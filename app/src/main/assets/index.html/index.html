@@ -1,0 +1,128 @@
+<!DOCTYPE html><html lang="id"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,user-scalable=no">
+<style>
+@font-face{font-family:N;src:url(nunito.ttf)}
+:root{--bg:#FFFDFB;--card:#FFF5F7;--ink:#5B4660;--sub:#9D8AA5;--rose:#F472B6;--lav:#DDD6FE}
+.dark{--bg:#2A1F30;--card:#3A2B41;--ink:#F8EAF4;--sub:#C4AECB;--lav:#56476B}
+*{box-sizing:border-box;margin:0;font-family:N,sans-serif}
+body{background:var(--bg);color:var(--ink);height:100vh;overflow:hidden}
+#app{height:100%;display:flex;flex-direction:column;padding:14px;gap:12px;overflow:auto}
+header,.row{display:flex;align-items:center;gap:8px}header>*:nth-child(2),.grow{flex:1;min-width:0}
+h1{font-size:20px;text-align:center}
+button,select,input{font-size:16px;border:0;border-radius:18px;padding:10px 14px;background:var(--card);color:var(--ink)}
+.p{background:var(--rose);color:#fff;font-weight:800}
+.card{background:var(--card);border-radius:22px;padding:12px;display:flex;flex-direction:column;gap:8px}
+.card input,.card select,.card button:not(.p){background:var(--bg)}
+.stage{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:16px}
+.wheel{position:relative;width:min(92vw,62vh);aspect-ratio:1}canvas{width:100%;height:100%}
+.ptr{position:absolute;top:-6px;left:50%;margin-left:-14px;border:14px solid transparent;border-top:28px solid var(--rose);z-index:1}
+#go{position:absolute;inset:37%;border-radius:50%;padding:0;box-shadow:0 0 0 8px var(--bg)}
+.dot{width:38px;height:38px;border-radius:50%;flex:none;padding:0}
+.ov{position:fixed;inset:0;background:#3b254280;display:flex;align-items:center;justify-content:center;padding:28px;z-index:5}
+.ov>div{background:var(--bg);border-radius:28px;padding:22px;width:100%;max-height:85vh;overflow:auto;text-align:center;display:flex;flex-direction:column;gap:14px}
+#splash{position:fixed;inset:0;z-index:9;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;background:linear-gradient(#FFFDFB,#FCE7F3);color:#5B4660;transition:opacity .5s}
+.ic{width:110px;height:110px;border-radius:50%;border:6px solid #fff;background:conic-gradient(#F9A8D4 25%,#FED7AA 0 50%,#A7F3D0 0 75%,#DDD6FE 0)}
+.c{position:fixed;top:-10px;width:9px;height:14px;z-index:8;animation:f 2s ease-in forwards}@keyframes f{to{transform:translateY(105vh) rotate(700deg)}}
+small{color:var(--sub)}
+</style></head><body><div id="app"></div><div id="modal"></div>
+<div id="splash"><div class="ic"></div><h1 style="font-size:36px">Spinly</h1><small style="color:#9D8AA5;letter-spacing:.18em">Crafted by sarah</small></div>
+<script>
+const F=['FAD2E1 F9A8D4 F472B6 F2B5D4 FCE7F3 FECACA F7CAC9','FFEDD5 FED7AA FDBA74 FFE4D6','FEF08A FEF9C3 FDE68A FFFBEB','A7F3D0 D1FAE5 BBF7D0 99F6E4','BAE6FD DBEAFE BFDBFE A5F3FC','DDD6FE E9D5FF D8B4FE C7D2FE'].map(x=>x.split(' '));
+const PAL=[];for(let i=0;i<7;i++)F.forEach(f=>f[i]&&PAL.push('#'+f[i]));
+const DEF={time:9,bgm:'Drum Roll',snd:'Cymbal',fx:'Shift',freq:0,once:false,tap:false,dark:false,pin:'',lang:'id'};
+let D={wheels:[],cur:null,set:{...DEF},hist:[],mute:false};
+try{D=Object.assign(D,JSON.parse(localStorage.spinly||'{}'))}catch(e){}
+const save=()=>localStorage.spinly=JSON.stringify(D),S=()=>D.set;
+const EN={'Belum ada roda':'No wheels yet','+ Buat Roda Pertama':'+ Create First Wheel','Daftar Roda':'My Wheels','Edit':'Edit','Hapus':'Delete','Hapus roda ini?':'Delete this wheel?','Simpan':'Save','Selesai':'Done','Nama roda':'Wheel name','Teks slice':'Slice text','+ Tambah slice':'+ Add slice','Pengaturan':'Settings','Putaran':'Spin','Audio':'Audio','Efek':'Effect','Frekuensi efek':'Effect frequency','Hapus setelah terpilih':'Remove once chosen','Ketuk untuk berhenti':'Tap to stop','Mode gelap':'Dark mode','Kunci PIN':'Passcode lock','Bahasa':'Language','Riwayat':'History','Info Aplikasi':'App Information','Pengaturan bawaan':'Default settings','Masukkan PIN':'Enter PIN','PIN 4 digit baru':'New 4-digit PIN','PIN salah':'Wrong PIN','Buka':'Unlock','Tambah minimal 2 slice aktif':'Add at least 2 active slices'};
+const t=k=>S().lang=='en'&&EN[k]||k;
+const esc=s=>String(s).replace(/[&<>"]/g,c=>'&#'+c.charCodeAt(0)+';');
+const $=s=>document.querySelector(s),app=$('#app'),modal=$('#modal');
+let view='home',draft,rot=0,spin=null,ac;
+const W=()=>D.wheels.find(w=>w.id==D.cur)||D.wheels[0];
+const live=w=>w.slices.filter(s=>s.on&&s.weight>0);
+const btn=(label,act,cls='')=>`<button class="${cls}" onclick="${act}">${label}</button>`;
+const head=(l,title,r)=>`<header>${l}<h1>${title}</h1>${r}</header>`;
+function go(v){view=v;render()}
+function render(){
+ document.body.className=S().dark?'dark':'';
+ const w=W();let h='';
+ if(view=='home'){
+  h=head(btn('⚙️',"go('set')"),D.wheels.length?`<select style="width:100%" onchange="D.cur=+this.value;rot=0;save();render()">${D.wheels.map(x=>`<option value="${x.id}" ${x==w?'selected':''}>${esc(x.name)}</option>`).join('')}</select>`:'Spinly',btn('+',"go('list')"));
+  h+=w?`<div class="stage"><div class="wheel" onclick="stop()"><div class="ptr"></div><canvas width="800" height="800"></canvas><button id="go" class="p" onclick="event.stopPropagation();spin?stop():start()">START</button></div>${live(w).length<2?`<small>${t('Tambah minimal 2 slice aktif')}</small>`:''}</div><div class="row">${btn(D.mute?'🔇':'🔊','D.mute=!D.mute;hush();save();render()')}<span class="grow"></span>${btn('✏️','edit(D.cur)')}</div>`
+  :`<div class="stage"><div class="ic"></div><p>${t('Belum ada roda')}</p>${btn(t('+ Buat Roda Pertama'),'edit()','p')}</div>`;
+ }
+ if(view=='list')h=head(btn('✕',"go('home')"),t('Daftar Roda'),btn('+','edit()'))+D.wheels.map(x=>`<div class="card"><div class="row" onclick="D.cur=${x.id};rot=0;save();go('home')"><div class="ic" style="width:48px;height:48px;background:${grad(x)}"></div><b class="grow">${esc(x.name)}</b></div><div class="row">${btn(t('Edit'),`edit(${x.id})`)}${btn(t('Hapus'),`del(${x.id})`)}</div></div>`).join('')+(D.wheels.length?'':`<div class="stage"><div class="ic"></div>${btn(t('+ Buat Roda Pertama'),'edit()','p')}</div>`);
+ if(view=='edit'){
+  const sum=live(draft).reduce((a,s)=>a+s.weight,0);
+  h=head(btn('✕',"go('home')"),`<input style="width:100%" placeholder="${t('Nama roda')}" value="${esc(draft.name)}" oninput="draft.name=this.value">`,btn(t('Simpan'),'commit()','p'))+draft.slices.map((s,i)=>`<div class="card"><div class="row"><button class="dot" style="background:${s.color}!important" onclick="pick(${i})"></button><input class="grow" placeholder="${t('Teks slice')}" value="${esc(s.text)}" oninput="draft.slices[${i}].text=this.value">${btn('−',`draft.slices.splice(${i},1);render()`)}</div><div class="row"><input type="checkbox" ${s.on?'checked':''} onchange="draft.slices[${i}].on=this.checked;render()"><small class="grow">${s.on&&sum?(s.weight/sum*100).toFixed(1):0}%</small><small>Weight</small><input type="number" min="1" style="width:80px" value="${s.weight}" onchange="draft.slices[${i}].weight=Math.max(1,+this.value||1);render()"></div></div>`).join('')+btn(t('+ Tambah slice'),'add()')+btn(t('Selesai'),'commit()','p');
+ }
+ if(view=='set'){
+  const sel=(label,key,opts)=>`<label class="row"><span class="grow">${t(label)}</span><select onchange="setv('${key}',this.value)">${opts.map(([v,n])=>`<option value="${v}" ${v==S()[key]?'selected':''}>${n}</option>`).join('')}</select></label>`;
+  const same=a=>a.map(x=>[x,x]);
+  const tog=(label,key)=>`<label class="row"><span class="grow">${t(label)}</span><input type="checkbox" ${S()[key]?'checked':''} onchange="setv('${key}',this.checked)"></label>`;
+  h=head(btn('✕',"go('home')"),t('Pengaturan'),'')+`<div class="card">${sel('Putaran','time',[[3,'3s Fast'],[6,'6s Short'],[9,'9s Normal'],[12,'12s Long']])}${sel('Audio','bgm',same(['Off','Drum Roll','Tick Tock','Cute Melody']))}${sel('Decision Sound','snd',same(['Off','Cymbal','Chime','Sparkle','Pop']))}${sel('Efek','fx',[['None','None'],['Shift','Shift (1 before)'],['Bounce','Bounce'],['Confetti','Confetti']])}${sel('Frekuensi efek','freq',[0,25,50,75,100].map(x=>[x,x+'%']))}</div><div class="card">${tog('Hapus setelah terpilih','once')}${tog('Ketuk untuk berhenti','tap')}${tog('Mode gelap','dark')}<label class="row"><span class="grow">${t('Kunci PIN')}</span><input type="checkbox" ${S().pin?'checked':''} onchange="setPin(this.checked)"></label>${sel('Bahasa','lang',[['id','Indonesia'],['en','English']])}${btn(t('Pengaturan bawaan'),'D.set={...DEF,pin:S().pin};save();render()')}</div><div class="card"><b>${t('Riwayat')}</b>${D.hist.map(x=>`<div class="row"><span class="dot" style="width:14px;height:14px;background:${x.c}"></span><span class="grow">${esc(x.r)} <small>${esc(x.w)}</small></span><small>${new Date(x.at).toLocaleString(S().lang)}</small></div>`).join('')||'<small>—</small>'}</div><div class="card"><b>${t('Info Aplikasi')}</b><small>Spinly v1.0 · Crafted by sarah</small></div>`;
+ }
+ const y=app.scrollTop;app.innerHTML=h;app.scrollTop=y;
+ if(view=='home'&&w)draw();
+}
+function grad(w){const n=w.slices.length||1;return`conic-gradient(${w.slices.map((s,i)=>`${s.color} ${i/n*100}% ${(i+1)/n*100}%`)})`}
+function draw(){
+ const c=$('canvas');if(!c)return;const g=c.getContext('2d'),list=spin?spin.list:live(W()),sum=list.reduce((a,s)=>a+s.weight,0);
+ g.clearRect(0,0,800,800);g.save();g.translate(400,400);g.rotate(rot-Math.PI/2);
+ if(!sum){g.fillStyle='#FCE7F3';g.beginPath();g.arc(0,0,390,0,7);g.fill()}
+ let a=0;for(const s of list){const d=s.weight/sum*Math.PI*2;g.beginPath();g.moveTo(0,0);g.arc(0,0,390,a,a+d);g.fillStyle=s.color;g.fill();g.strokeStyle='#fff';g.lineWidth=4;g.stroke();
+  g.save();g.rotate(a+d/2);g.fillStyle='#4A3550';g.font=`bold ${Math.max(18,Math.min(38,d*200))}px N,sans-serif`;g.textAlign='right';g.textBaseline='middle';g.fillText(s.text.slice(0,16),365,0,230);g.restore();a+=d}
+ g.restore();
+}
+function edit(id){const w=D.wheels.find(x=>x.id==id);draft=w?JSON.parse(JSON.stringify(w)):{id:Date.now(),name:'',slices:[]};go('edit')}
+function add(){const used=draft.slices.map(s=>s.color);draft.slices.push({text:'',weight:1,on:true,color:PAL.find(c=>!used.includes(c))||PAL[used.length%PAL.length]});render();app.scrollTop=app.scrollHeight}
+function commit(){draft.name=draft.name.trim()||'Spinly '+(D.wheels.length+1);draft.slices.forEach((s,i)=>s.text=s.text.trim()||'Slice '+(i+1));const i=D.wheels.findIndex(w=>w.id==draft.id);i<0?D.wheels.push(draft):D.wheels[i]=draft;D.cur=draft.id;rot=0;save();go('home')}
+function del(id){if(confirm(t('Hapus roda ini?'))){D.wheels=D.wheels.filter(w=>w.id!=id);save();render()}}
+function pick(i){modal.innerHTML=`<div class="ov"><div><div style="display:flex;flex-wrap:wrap;gap:10px;justify-content:center">${PAL.map(c=>`<button class="dot" style="background:${c}" onclick="draft.slices[${i}].color='${c}';close_();render()"></button>`).join('')}</div>${btn('✕','close_()')}</div></div>`}
+function close_(){modal.innerHTML=''}
+function setv(k,v){S()[k]=['time','freq'].includes(k)?+v:v;save();render()}
+function setPin(on){if(on){const p=prompt(t('PIN 4 digit baru'));if(/^\d{4}$/.test(p))S().pin=p}else S().pin='';save();render()}
+function lock(){if(!S().pin||$('#pin'))return;modal.innerHTML=`<div class="ov" style="background:var(--bg)"><div><b>${t('Masukkan PIN')}</b><input id="pin" type="password" inputmode="numeric" maxlength="4">${btn(t('Buka'),"$('#pin').value==S().pin?close_():$('#pin').placeholder=t('PIN salah'),$('#pin')&&($('#pin').value='')",'p')}</div></div>`}
+function back(){if($('#pin'))return false;if(modal.innerHTML){close_();return true}if(view!='home'){go('home');return true}return false}
+let timer,master;
+function tone(f,dur,type='sine',v=.15,delay=0){if(D.mute)return;const o=ac.createOscillator(),g=ac.createGain(),s=ac.currentTime+delay;o.type=type;o.frequency.value=f;g.gain.setValueAtTime(v,s);g.gain.exponentialRampToValueAtTime(.001,s+dur);o.connect(g).connect(master);o.start(s);o.stop(s+dur)}
+function noise(dur,v){if(D.mute)return;const b=ac.createBuffer(1,ac.sampleRate*dur,ac.sampleRate),d=b.getChannelData(0);for(let i=0;i<d.length;i++)d[i]=(Math.random()*2-1)*(1-i/d.length)**2;const s=ac.createBufferSource(),g=ac.createGain();s.buffer=b;g.gain.value=v;s.connect(g).connect(master);s.start()}
+function bgm(){hush();ac=ac||new AudioContext();ac.resume();master=ac.createGain();master.connect(ac.destination);let i=0;const k=S().bgm;if(k=='Off'||D.mute)return;timer=setInterval(()=>{if(k=='Drum Roll')noise(.07,.25);else if(k=='Tick Tock')tone(i%2?700:1000,.05,'square',.08);else tone([523,659,784,1047,784,659][i%6],.18,'triangle');i++},{'Drum Roll':60,'Tick Tock':300,'Cute Melody':180}[k])}
+function hush(){clearInterval(timer);master&&master.disconnect();master=null}
+function ding(){master=ac.createGain();master.connect(ac.destination);const k=S().snd;if(k=='Cymbal')noise(1.4,.5);if(k=='Chime')[784,988,1175].forEach((f,i)=>tone(f,.9,'sine',.2,i*.12));if(k=='Sparkle')[1568,2093,2637,3136].forEach((f,i)=>tone(f,.3,'triangle',.1,i*.07));if(k=='Pop')tone(420,.12,'sine',.5)}
+function start(){
+ const list=live(W());if(list.length<2)return;
+ const sum=list.reduce((a,s)=>a+s.weight,0);let r=Math.random()*sum,i=0,before=0;
+ while(r>=list[i].weight){r-=list[i].weight;before+=list[i].weight;i++}
+ const TAU=Math.PI*2,at=(before+list[i].weight*(.15+Math.random()*.7))/sum*TAU;
+ const fx=Math.random()*100<S().freq?S().fx:'None';
+ let end=rot+S().time*TAU*1.2;end+=(((-at-end)%TAU)+TAU)%TAU;
+ let stopAt=end;
+ if(fx=='Shift')stopAt=end-((list[i].weight/sum*TAU)*.85+.02);
+ if(fx=='Bounce')stopAt=end+.3;
+ spin={list,win:list[i],fx,end,from:rot,to:stopAt,t0:performance.now(),dur:S().time*1000,tail:false,w:W()};
+ $('#go').textContent=S().tap?'STOP':'…';bgm();requestAnimationFrame(frame);
+}
+function frame(now){
+ const p=Math.min(1,Math.max(0,(now-spin.t0)/spin.dur));
+ rot=spin.from+(spin.to-spin.from)*(spin.tail?p*p*(3-2*p):1-(1-p)**4);draw();
+ if(p<1)return requestAnimationFrame(frame);
+ if(!spin.tail&&spin.to!=spin.end){Object.assign(spin,{tail:true,from:rot,to:spin.end,t0:now,dur:700});return requestAnimationFrame(frame)}
+ finish();
+}
+function stop(){if(!spin||!S().tap||spin.tail||spin.tapped)return;const TAU=Math.PI*2,n=performance.now();let to=rot+TAU+((((spin.to-rot)%TAU)+TAU)%TAU);spin.end+=to-spin.to;Object.assign(spin,{tapped:true,from:rot,to,t0:n,dur:1200})}
+function finish(){
+ const {win,w,fx}=spin;spin=null;hush();ding();
+ D.hist.unshift({w:w.name,r:win.text,c:win.color,at:Date.now()});D.hist.length=Math.min(D.hist.length,50);
+ if(S().once)win.on=false;save();
+ $('#go').textContent='START';
+ if(!$("#pin"))modal.innerHTML=`<div class="ov"><div style="border:8px solid ${win.color}"><h1 style="font-size:30px">🎀 ${esc(win.text)}</h1>${btn('OK','close_();render()','p')}</div></div>`;
+ if(fx=='Confetti')for(let i=0;i<60;i++){const e=document.createElement('i');e.className='c';e.style.cssText=`left:${Math.random()*100}vw;background:${PAL[i%27]};animation-delay:${Math.random()*.6}s`;document.body.append(e);setTimeout(()=>e.remove(),3000)}
+}
+/* kunci layar saat putaran berjalan */
+app.addEventListener('click',e=>{if(spin&&!e.target.closest('.wheel')){e.stopPropagation();e.preventDefault()}},true);
+app.addEventListener('mousedown',e=>{if(spin&&e.target.tagName=='SELECT')e.preventDefault()},true);
+document.addEventListener('visibilitychange',()=>{if(document.hidden){hush();lock()}});
+render();lock();
+setTimeout(()=>{const s=$('#splash');s.style.opacity=0;setTimeout(()=>s.remove(),500)},1500);
+</script></body></html>
