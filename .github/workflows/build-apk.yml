@@ -17,8 +17,17 @@ jobs:
         with: { distribution: temurin, java-version: 17 }
       - uses: gradle/actions/setup-gradle@v4
         with: { gradle-version: '8.7' }
-      - name: Unduh font bulat (dibundel ke APK)
-        run: curl -fsSL "https://raw.githubusercontent.com/google/fonts/main/ofl/nunito/Nunito%5Bwght%5D.ttf" -o app/src/main/assets/nunito.ttf
+      - name: Cek file aplikasi
+        run: |
+          for f in app/build.gradle app/src/main/AndroidManifest.xml app/src/main/java/com/sarah/spinly/MainActivity.java app/src/main/res/drawable/ic_launcher.xml app/src/main/assets/index.html; do
+            if [ ! -f "$f" ]; then echo "::error::File belum ada di repo: $f"; missing=1; fi
+          done
+          [ -z "$missing" ]
+      - name: Unduh font bulat (opsional)
+        run: |
+          mkdir -p app/src/main/assets
+          curl -fsSL --retry 3 "https://raw.githubusercontent.com/google/fonts/main/ofl/nunito/Nunito%5Bwght%5D.ttf" -o app/src/main/assets/nunito.ttf \
+            || { rm -f app/src/main/assets/nunito.ttf; echo "Font gagal diunduh, memakai font bawaan"; }
       - name: Build
         run: |
           if [ -n "$KEYSTORE_BASE64" ]; then
